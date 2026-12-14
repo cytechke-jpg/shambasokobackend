@@ -72,3 +72,22 @@ tr.pick { cursor: pointer; } tr.pick:hover td, tr.sel td { background: var(--gre
   .admin-main { padding: 24px max(16px, var(--safe-r)) 40px max(16px, var(--safe-l)); } .admin-main h1 { font-size: 2rem; }
   .two.wide { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Black admin background. Content cards keep their light surfaces so every table, form and badge stays readable. */
+body.admin { background: #000; }
+body.admin .site-header { background: #000; border-bottom-color: #262626; backdrop-filter: none; }
+body.admin .brand-name { color: #fff; }
+body.admin .admin-bar .btn.outline { color: #fff; border-color: #4a4a4a; }
+body.admin .admin-bar .btn.outline:hover { background: #1c1c1c; border-color: #fff; }
+body.admin .admin-bar .muted { color: #b8b8b8; }
+body.admin .side { background: #0b0b0b; }
+body.admin .admin-main { background: var(--cream); }
+
+/* Modern touches for the admin workspace (hover and focus only; nothing re-animates when data refreshes). */
+body.admin .queue-card, body.admin .stat { border-radius: 20px; transition: transform .3s var(--spring), box-shadow .3s, border-color .3s; }
+body.admin .queue-card:hover, body.admin .stat:hover { transform: translateY(-4px); box-shadow: 0 24px 44px -24px rgba(11, 42, 31, .45); }
+body.admin .side button { border-radius: 14px; transition: background .2s, color .2s, transform .2s var(--spring); }
+body.admin .side button:hover:not(:disabled) { transform: translateX(3px); }
+body.admin .side button.on { background: linear-gradient(135deg, #f3c85d, #dba024); color: #2a1d00; box-shadow: 0 10px 24px -12px rgba(233, 185, 73, .8); }
+body.admin .side .count { background: #fff; }
+body.admin .admin-main h1 { font-family: var(--serif); font-weight: 760; letter-spacing: -.05em; }
