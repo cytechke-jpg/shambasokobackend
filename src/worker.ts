@@ -17,7 +17,7 @@ type Bindings = KcbBindings & {
   EMAIL_FROM_NAME?: string;
   /** Shared database client. The Node runtime owns one bounded connection pool for the life of the process. */
   DB: PrismaClient;
-  /** Object storage (Cloudflare R2 through its S3-compatible API). Keys are identical to the old R2 keys. */
+  /** Object storage (Cloudinary, or Cloudflare R2 through its S3-compatible API). Keys are identical to the old R2 keys. */
   UPLOADS: ObjectStore;
   /** Serves files from backend/public (admin workspace and shared assets). */
   STATIC?: StaticProvider;

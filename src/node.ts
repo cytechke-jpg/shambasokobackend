@@ -4,11 +4,20 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import app from "./worker";
-import { validateConfig, s3ConfigFrom, type Env } from "./config";
+import { validateConfig, s3ConfigFrom, s3Configured, type Env } from "./config";
+import { CloudinaryObjectStore, FallbackObjectStore, cloudinaryConfigFrom } from "./cloudinary";
 import { createDb, memoryLimiter, resolveClientIp, peerIp, S3ObjectStore, type DbHandle, type ObjectStore } from "./runtime";
 import { staticFrom } from "./static";
 
 export type Services = { db: DbHandle; uploads: ObjectStore };
+
+/** Cloudinary when CLOUDINARY_URL is set (still reading older R2 files if R2 is also configured), otherwise R2/S3 as before. */
+export function createUploadStore(env: Env): ObjectStore {
+  const cloudinary = cloudinaryConfigFrom(env);
+  if (!cloudinary) return new S3ObjectStore(s3ConfigFrom(env));
+  const primary = new CloudinaryObjectStore(cloudinary);
+  return s3Configured(env) ? new FallbackObjectStore(primary, new S3ObjectStore(s3ConfigFrom(env))) : primary;
+}
 
 export function buildFetch(env: Env, services: Services, publicDir: string) {
   const hops = Number(env.TRUSTED_PROXY_HOPS ?? "1");
@@ -37,7 +46,7 @@ async function main() {
     process.exit(1);
   }
   const db = createDb(env.DATABASE_URL!);
-  const uploads = new S3ObjectStore(s3ConfigFrom(env));
+  const uploads = createUploadStore(env);
   const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
   const port = Number(env.PORT || 10000);
   const server = serve({ fetch: buildFetch(env, { db, uploads }, publicDir), port, hostname: "0.0.0.0" }, (info) => {

@@ -1,6 +1,7 @@
 // Startup validation for the Node runtime. Returns problems as text; never includes secret values.
 import { kcbConfig } from "./kcb";
 import { validAdminPath } from "./site";
+import { cloudinaryConfigFrom, cloudinaryProblem } from "./cloudinary";
 
 export type Env = Record<string, string | undefined>;
 
@@ -13,9 +14,13 @@ export function validateConfig(env: Env): string[] {
   const production = env.NODE_ENV === "production";
   if (production && env.DATABASE_URL && !/localhost|127\.0\.0\.1/.test(env.DATABASE_URL) && /sslmode=disable/.test(env.DATABASE_URL))
     problems.push("DATABASE_URL must not disable TLS in production");
-  // Object storage: the existing R2 bucket through its S3-compatible endpoint.
-  if (!env.S3_ENDPOINT && !env.R2_ACCOUNT_ID) problems.push("set R2_ACCOUNT_ID (or S3_ENDPOINT) for object storage");
-  for (const name of ["S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(name);
+  // Object storage: Cloudinary when CLOUDINARY_URL is set, otherwise the R2 bucket through its S3-compatible endpoint.
+  const cloudinaryIssue = cloudinaryProblem(env);
+  if (cloudinaryIssue) problems.push(cloudinaryIssue);
+  else if (!cloudinaryConfigFrom(env)) {
+    if (!env.S3_ENDPOINT && !env.R2_ACCOUNT_ID) problems.push("set CLOUDINARY_URL (or R2_ACCOUNT_ID / S3_ENDPOINT) for object storage");
+    for (const name of ["S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(name);
+  }
   const mode = env.PAYMENT_MODE || "disabled";
   if (!["kcb", "mock", "disabled"].includes(mode)) problems.push("PAYMENT_MODE must be kcb, mock or disabled");
   if (production && mode === "mock") problems.push("PAYMENT_MODE=mock is not allowed in production");
@@ -33,6 +38,8 @@ export function validateConfig(env: Env): string[] {
   return problems;
 }
 
+/** True when a complete R2/S3 configuration is present (used to keep reading older uploads after moving to Cloudinary). */
+export const s3Configured = (env: Env) => !!((env.S3_ENDPOINT || env.R2_ACCOUNT_ID) && env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY);
 export const s3ConfigFrom = (env: Env) => ({
   endpoint: env.S3_ENDPOINT || `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   bucket: env.S3_BUCKET!, accessKeyId: env.S3_ACCESS_KEY_ID!, secretAccessKey: env.S3_SECRET_ACCESS_KEY!,
