@@ -123,6 +123,11 @@ app.onError((error, c) => {
     console.error("database unavailable:", (error as any)?.code || (error as Error)?.name);
     return c.json({ error: "The service is temporarily unavailable. Your data is safe. Please try again shortly." }, 503);
   }
+  if ((error as Error)?.name === "StorageError") {
+    // The file store (Cloudinary) refused or could not be reached. The reason goes to the log, never to the visitor.
+    console.error(`file storage failed on ${c.req.method} ${c.req.path}: ${(error as Error).message}`);
+    return c.json({ error: "We could not save your file just now. Please try again in a moment." }, 503);
+  }
   console.error(error);
   return c.json({ error: "Something went wrong on our side. Please try again." }, 500);
 });
@@ -182,6 +187,15 @@ async function sendCodeEmail(c: AppContext, email: string, code: string) {
   return response.ok;
 }
 const fee = (value: string | undefined, fallback: number) => Number(value) || fallback;
+// Fees set by the administrator (Fees page) win; the LISTING_FEE / SURVEYOR_FEE settings are the fallback, so nothing changes until an admin saves a fee.
+async function feeOf(c: any, kind: "listing" | "surveyor"): Promise<number> {
+  const fallback = kind === "listing" ? fee(c.env.LISTING_FEE, 400) : fee(c.env.SURVEYOR_FEE, 700);
+  try {
+    const row = await c.get("db").setting.findUnique({ where: { key: `${kind}_fee` } });
+    const amount = Number(row?.value);
+    return Number.isSafeInteger(amount) && amount > 0 ? amount : fallback;
+  } catch { return fallback; }
+}
 const parseId = (value: string) => {
   const id = Number(value);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -258,9 +272,9 @@ const requireMember: MiddlewareHandler<{ Bindings: Bindings; Variables: Variable
   await next();
 };
 
-app.get("/api/config", (c) => c.json({
-  listingFee: fee(c.env.LISTING_FEE, 400),
-  surveyorFee: fee(c.env.SURVEYOR_FEE, 700),
+app.get("/api/config", async (c) => c.json({
+  listingFee: await feeOf(c, "listing"),
+  surveyorFee: await feeOf(c, "surveyor"),
   minPhotos: fee(c.env.MIN_PHOTOS, 3),
   paymentMode: c.env.PAYMENT_MODE || "disabled",
   publicSiteUrl: c.env.PUBLIC_SITE_URL || "",
@@ -433,7 +447,7 @@ app.post("/api/auth/login", async (c) => {
     });
     return c.json(generic, 401);
   }
-  if (user.status !== "active") return c.json({ error: "This account has been suspended. Please contact support." }, 403);
+  if (user.status !== "active") return c.json({ error: user.status === "banned" ? "This account has been banned. Please contact support." : "This account has been suspended. Please contact support." }, 403);
   await c.get("db").user.update({ where: { id: user.id }, data: { failed_attempts: 0, locked_until: null } });
   const result = publicUser(user);
   await issue(c, result);
@@ -538,7 +552,7 @@ const cardSelect = {
   size_acres: true, land_use: true, water: true, title_checked: true, id_verified: true, created_at: true,
   files: { where: { kind: "photo" }, orderBy: { id: "asc" as const }, take: 1, select: { filename: true } },
 };
-const liveWhere = () => ({ status: "live", expires_at: { gt: new Date() } });
+const liveWhere = () => ({ status: "live", expires_at: { gt: new Date() }, seller: { status: "active" } });
 app.get("/api/listings", async (c) => {
   const q = c.req.query(), where: any = { ...liveWhere() };
   if (q.county) where.county = clean(q.county, 40);
@@ -583,7 +597,7 @@ app.get("/api/listings/mine", requireMember, async (c) => {
       ...l, state: l.status === "live" && l.expires_at && l.expires_at <= now ? "expired" : l.status,
       enquiries: _count.enquiries, cover: files[0]?.filename || null,
     })),
-    fee: fee(c.env.LISTING_FEE, 400),
+    fee: await feeOf(c, "listing"),
   });
 });
 
@@ -604,7 +618,7 @@ app.get("/api/listings/:id", optionalAuth, async (c) => {
   const db = c.get("db"), user = c.get("user");
   const l = await db.listing.findUnique({ where: { id }, include: { seller: true } });
   const isOwner = !!user && (user.id === l?.seller_id || user.role === "admin");
-  if (!l || (l.status !== "live" || !l.expires_at || l.expires_at <= new Date()) && !isOwner)
+  if (!l || (l.status !== "live" || !l.expires_at || l.expires_at <= new Date() || l.seller?.status !== "active") && !isOwner)
     return c.json({ error: "This farm is no longer available." }, 404);
   const [files, fav] = await Promise.all([
     getFiles(c, id, ["photo", "video"]),
@@ -692,7 +706,7 @@ app.post("/api/listings", requireCapability("seller", "operate"), async (c) => {
         })) },
       },
     });
-    return c.json({ id: listing.id, fee: fee(c.env.LISTING_FEE, 400) }, 201);
+    return c.json({ id: listing.id, fee: await feeOf(c, "listing") }, 201);
   } catch (error) {
     await Promise.all(stored.map(({ key }) => c.env.UPLOADS.delete(key)));
     if (error instanceof UploadValidationError) return c.json({ error: error.message }, 400);
@@ -793,7 +807,7 @@ app.get("/api/surveyors", async (c) => {
 });
 app.get("/api/surveyors/me", requireCapability("surveyor", "manage"), async (c) => {
   const profile = await c.get("db").surveyor.findUnique({ where: { user_id: c.get("user")!.id } });
-  return c.json({ profile: profile && { ...profile, subscribed: !!profile.sub_until && profile.sub_until > new Date() }, fee: fee(c.env.SURVEYOR_FEE, 700) });
+  return c.json({ profile: profile && { ...profile, subscribed: !!profile.sub_until && profile.sub_until > new Date() }, fee: await feeOf(c, "surveyor") });
 });
 app.put("/api/surveyors/me", requireCapability("surveyor", "operate"), async (c) => {
   if (!checkRequestHeader(c)) return c.json({ error: "Request blocked." }, 403);
@@ -912,9 +926,9 @@ app.post("/api/payments/initiate", requireAuth, async (c) => {
       select: { id: true },
     });
     if (!listing) return c.json({ error: "This listing cannot be paid for right now." }, 400);
-    kind = "listing"; ref_id = listing.id; amount = fee(c.env.LISTING_FEE, 400);
+    kind = "listing"; ref_id = listing.id; amount = await feeOf(c, "listing");
   } else if (b.kind === "surveyor" && statuses?.canOperate) {
-    kind = "surveyor"; ref_id = user.id; amount = fee(c.env.SURVEYOR_FEE, 700);
+    kind = "surveyor"; ref_id = user.id; amount = await feeOf(c, "surveyor");
   } else return c.json({ error: "Nothing to pay for." }, 400);
   if (!Number.isSafeInteger(amount) || amount < 1) return c.json({ error: "Payments are temporarily unavailable." }, 503);
   const payment = await c.get("db").$transaction(async (tx) => {
@@ -1110,13 +1124,26 @@ app.get("/api/admin/users", async (c) => {
 app.post("/api/admin/users/:id/status", async (c) => {
   if (!checkRequestHeader(c)) return c.json({ error: "Request blocked." }, 403);
   const id = parseId(c.req.param("id")), status = ((await c.req.json().catch(() => ({})) as any).status);
-  if (!["active", "suspended"].includes(status)) return c.json({ error: "Invalid status." }, 400);
+  if (!["active", "suspended", "banned"].includes(status)) return c.json({ error: "Invalid status." }, 400);
   const updated = id ? await c.get("db").user.updateMany({
     where: { id, role: { not: "admin" } }, data: { status },
   }) : { count: 0 };
   if (!updated.count) return c.json({ error: "Not found." }, 404);
   await addAudit(c, c.get("user")!.id, `user.${status}`, `user ${id}`);
   return c.json({ ok: true });
+});
+app.get("/api/admin/fees", async (c) => c.json({ listingFee: await feeOf(c, "listing"), surveyorFee: await feeOf(c, "surveyor") }));
+app.post("/api/admin/fees", async (c) => {
+  if (!checkRequestHeader(c)) return c.json({ error: "Request blocked." }, 403);
+  const b = await c.req.json().catch(() => ({})) as Record<string, any>;
+  const values: Record<string, number> = { listing_fee: Number(b.listingFee), surveyor_fee: Number(b.surveyorFee) };
+  for (const amount of Object.values(values))
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > 250000) return c.json({ error: "Enter each fee as a whole number of shillings between 1 and 250,000." }, 400);
+  const db = c.get("db");
+  for (const [key, amount] of Object.entries(values))
+    await db.setting.upsert({ where: { key }, create: { key, value: String(amount) }, update: { value: String(amount) } });
+  await addAudit(c, c.get("user")!.id, "fees.update", `listing ${values.listing_fee}, surveyor ${values.surveyor_fee}`);
+  return c.json({ ok: true, listingFee: values.listing_fee, surveyorFee: values.surveyor_fee });
 });
 app.get("/api/admin/surveyors", async (c) => {
   const rows = await c.get("db").surveyor.findMany({

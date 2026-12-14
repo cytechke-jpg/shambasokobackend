@@ -47,6 +47,9 @@ async function main() {
   }
   const db = createDb(env.DATABASE_URL!);
   const uploads = createUploadStore(env);
+  const cloudinary = cloudinaryConfigFrom(env);
+  if (cloudinary) void new CloudinaryObjectStore(cloudinary).verifyWrite().then((r) => console[r.ok ? "log" : "error"](`Cloudinary storage: ${r.ok ? "OK, " : "NOT WORKING. "}${r.detail}`));
+  else console.log("Object storage: R2/S3 (set CLOUDINARY_URL to store images in Cloudinary)");
   const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
   const port = Number(env.PORT || 10000);
   const server = serve({ fetch: buildFetch(env, { db, uploads }, publicDir), port, hostname: "0.0.0.0" }, (info) => {

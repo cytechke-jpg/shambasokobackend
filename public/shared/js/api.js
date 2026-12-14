@@ -44,7 +44,7 @@ const STATE = {
   expired: ['Expired', 'grey'], rejected: ['Rejected', 'red'], sold: ['Sold', 'grey'],
   accepted: ['Accepted', 'green'], declined: ['Declined', 'red'], new: ['New', 'amber'], done: ['Done', 'grey'],
   open: ['Open', 'amber'], answered: ['Answered', 'green'], closed: ['Closed', 'grey'], success: ['Paid', 'green'], failed: ['Failed', 'red'],
-  active: ['Active', 'green'], suspended: ['Suspended', 'red'],
+  active: ['Active', 'green'], suspended: ['Suspended', 'red'], banned: ['Banned', 'red'],
 };
 const tag = (s) => { const [t, c] = STATE[s] || [s, '']; return `<span class="tag ${c}">${esc(t)}</span>`; };
 
@@ -119,7 +119,7 @@ function cardHTML(l) {
   return `<a class="card" href="listing.html?id=${encodeURIComponent(l.id)}"><div class="pic"><span class="photo-placeholder" aria-hidden="true">${icon('landscape')}Photo coming soon</span>${cover}${l.title_checked ? `<span class="tag green">${icon('shield')}Title checked</span>` : ''}</div><div class="body">
     <div class="card-location">${icon('pin')}${esc([l.subcounty, l.county].filter(Boolean).join(', '))}</div><h3>${esc(l.title)}</h3>
     <div class="price">${money(l.price)}<span class="price-caption">Asking price</span></div><div class="tags">${l.land_use ? `<span class="tag">${esc(l.land_use)}</span>` : ''}${l.water ? `<span class="tag">${esc(l.water)}</span>` : ''}</div>
-    <div class="card-bottom"><span>${icon('size')} ${esc(l.size_acres)} acres</span><span class="card-cta">View farm ${icon('arrow')}</span></div>
+    <div class="card-bottom"><span>${icon('size')} ${esc(l.size_acres)} acres</span><span class="card-cta">View land ${icon('arrow')}</span></div>
   </div></a>`;
 }
 // Failed media should leave a meaningful placeholder, rather than a broken image.

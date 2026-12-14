@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import { CloudinaryObjectStore, FallbackObjectStore, cloudinaryConfigFrom, cloudinaryProblem } from "../src/cloudinary";
+import { CloudinaryObjectStore, FallbackObjectStore, StorageError, cloudinaryConfigFrom, cloudinaryProblem } from "../src/cloudinary";
 import { validateConfig } from "../src/config";
 
+const SECRET_MODE = { readOnly: false };
 const CLOUD = "democloud", KEY = "1234567890", SECRET = "s3cr3t-value";
 const sign = (params: Record<string, string>) => createHash("sha1").update(Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join("&") + SECRET).digest("hex");
 
@@ -24,7 +25,8 @@ async function fake() {
       for (const [k, v] of form.entries()) { if (v instanceof File) file = v; else fields[k] = v; }
       if (!verify(fields)) return json(401, { error: { message: "Invalid Signature" } });
       const id = `${m[2]}/${fields.type}/${fields.public_id}`;
-      if (m[3] === "upload") { files.set(id, { bytes: Buffer.from(await file!.arrayBuffer()), type: fields.type, contentType: file!.type }); return json(200, { public_id: fields.public_id, bytes: file!.size }); }
+      if (m[3] === "upload" && SECRET_MODE.readOnly) return json(403, { error: { message: `Request forbidden due to missing permissions (actions=["create"])` } });
+    if (m[3] === "upload") { files.set(id, { bytes: Buffer.from(await file!.arrayBuffer()), type: fields.type, contentType: file!.type }); return json(200, { public_id: fields.public_id, bytes: file!.size }); }
       if (m[3] === "destroy") { const had = files.delete(id); return json(200, { result: had ? "ok" : "not found" }); }
     }
     if (req.method === "GET" && m && m[3] === "download" && m[1] === CLOUD) {
@@ -41,6 +43,7 @@ async function fake() {
       return res.writeHead(200, { "Content-Type": f.contentType, "Content-Length": String(f.bytes.length) }).end(req.method === "HEAD" ? undefined : f.bytes);
     }
     const r = url.pathname.match(/^\/v1_1\/([^/]+)\/resources\/(image|video|raw)\/(authenticated|upload)\/(.+)$/);
+    if (url.pathname === `/v1_1/${CLOUD}/ping`) return req.headers.authorization === "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64") ? json(200, { status: "OK" }) : json(401, { error: { message: "Invalid credentials" } });
     if (r && req.headers.authorization === "Basic " + Buffer.from(`${KEY}:${SECRET}`).toString("base64")) {
       const f = files.get(`${r[2]}/${r[3]}/${decodeURIComponent(r[4])}`);
       return f ? json(200, { bytes: f.bytes.length }) : json(404, { error: { message: "not found" } });
@@ -143,4 +146,31 @@ test("fallback store: new files go to Cloudinary, older files still load from th
   await store.delete("public/old.jpg"); assert.equal(legacy.m.has("public/old.jpg"), false);
   const broken = new FallbackObjectStore(primary as any, { get: async () => { throw new Error("r2 down"); } } as any);
   assert.equal(await broken.get("public/none.jpg"), null, "a broken legacy store must not break reads");
+});
+
+test("verify() reports good and bad credentials, and failures are StorageErrors with a fix hint", async () => {
+  const f = await fake();
+  try {
+    const good = new CloudinaryObjectStore({ cloudName: CLOUD, apiKey: KEY, apiSecret: SECRET, folder: "", apiBase: f.base, deliveryBase: f.base });
+    assert.deepEqual(await good.verify(), { ok: true, detail: `connected to cloud "${CLOUD}"` });
+    const bad = new CloudinaryObjectStore({ cloudName: CLOUD, apiKey: KEY, apiSecret: "rotated-old-secret", folder: "", apiBase: f.base, deliveryBase: f.base });
+    const r = await bad.verify();
+    assert.equal(r.ok, false); assert.match(r.detail, /rotated secret must be updated/); assert.ok(!r.detail.includes("rotated-old-secret"));
+    await assert.rejects(() => bad.put("public/a.jpg", "x"), (e: Error) => e instanceof StorageError && e.name === "StorageError");
+    const down = new CloudinaryObjectStore({ cloudName: CLOUD, apiKey: KEY, apiSecret: SECRET, folder: "", apiBase: "http://127.0.0.1:1", deliveryBase: "http://127.0.0.1:1" });
+    assert.equal((await down.verify()).ok, false);
+  } finally { await f.close(); }
+});
+
+test("a key without upload permission gets a 403 that explains exactly how to fix it, and startup detects it", async () => {
+  const f = await fake();
+  try {
+    const store = new CloudinaryObjectStore({ cloudName: CLOUD, apiKey: KEY, apiSecret: SECRET, folder: "", apiBase: f.base, deliveryBase: f.base });
+    assert.equal((await store.verifyWrite()).ok, true);
+    SECRET_MODE.readOnly = true;
+    assert.equal((await store.verify()).ok, true, "ping alone cannot see this problem");
+    const r = await store.verifyWrite();
+    assert.equal(r.ok, false); assert.match(r.detail, /403.*missing permissions/); assert.match(r.detail, /Settings > API Keys/); assert.ok(!r.detail.includes(SECRET));
+    await assert.rejects(() => store.put("public/a.jpg", "x"), /missing permissions.*full \(Admin\) permissions/);
+  } finally { SECRET_MODE.readOnly = false; await f.close(); }
 });

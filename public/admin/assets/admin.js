@@ -1,11 +1,11 @@
 // The workspace may be hosted under a private path (ADMIN_PATH); everything here is relative to wherever this page was opened.
 const ADMIN_BASE = location.pathname.replace(/\/+$/, '') || '/admin';
 const side = $('#side'), panel = $('#panel');
-const SECTIONS = [['overview', 'Overview'], ['verification', 'Verification'], ['listings', 'Listings'], ['support', 'Support inbox'], ['users', 'Users'], ['surveyors', 'Surveyors'], ['payments', 'Payments']];
+const SECTIONS = [['overview', 'Overview'], ['verification', 'Verification'], ['listings', 'Listings'], ['support', 'Support inbox'], ['users', 'Users'], ['surveyors', 'Surveyors'], ['payments', 'Payments'], ['fees', 'Fees']];
 let stats = {}, current = 'overview';
 let pending = false;
-const sectionIcons = { verification: 'shield', overview: 'grid', listings: 'landscape', support: 'message', users: 'user', surveyors: 'pin', payments: 'wallet' };
-const sectionNotes = { verification: 'Check seller and surveyor identity applications. Documents open only for reviewers, and every view and decision is recorded.', overview: 'A clear view of your marketplace. Start with what needs your attention.', listings: 'Review ownership documents and keep the marketplace up to date.', support: 'Help people move forward. Read, reply, and resolve conversations.', users: 'Manage buyer, seller, and surveyor accounts.', surveyors: 'Review professional profiles and licence verification.', payments: 'Track listing fees and surveyor subscriptions.' };
+const sectionIcons = { verification: 'shield', overview: 'grid', listings: 'landscape', support: 'message', users: 'user', surveyors: 'pin', payments: 'wallet', fees: 'wallet' };
+const sectionNotes = { verification: 'Check seller and surveyor identity applications. Documents open only for reviewers, and every view and decision is recorded.', overview: 'A clear view of your marketplace. Start with what needs your attention.', listings: 'Review ownership documents and keep the marketplace up to date.', support: 'Help people move forward. Read, reply, and resolve conversations.', users: 'Manage buyer, seller, and surveyor accounts.', surveyors: 'Review professional profiles and licence verification.', payments: 'Track listing fees and surveyor subscriptions.', fees: 'Set what sellers pay to list a farm and what surveyors pay to subscribe.' };
 const heading = (key) => `<div class="admin-heading"><span class="eyebrow">Shamba Soko / Administration</span><h1>${SECTIONS.find(([k]) => k === key)[1]}</h1><p>${sectionNotes[key]}</p></div>`;
 
 const table = (head, rows) => `<div class="table-tools"><label for="table-search">Search this table</label><input type="search" id="table-search" placeholder="Type to filter these records"><span id="table-count" role="status">${rows.length} records</span></div><p class="table-scroll-hint" hidden>Scroll across the table to see all columns →</p><div class="tablewrap" tabindex="0" role="region" aria-label="${SECTIONS.find(([k]) => k === current)[1]} records"><table class="list"><thead><tr>${head.map((h) => `<th scope="col">${h || '<span class="sr-only">Actions</span>'}</th>`).join('')}</tr></thead><tbody>${rows.join('') || `<tr><td colspan="${head.length}" class="table-empty">No records in this section yet.</td></tr>`}</tbody></table></div><p class="notice hidden" id="table-no-results">No records match your search. Try a different name or reference.</p>`;
@@ -105,8 +105,8 @@ const views = {
   async users() {
     const d = await api('GET', '/admin/users');
     panel.innerHTML = heading('users') + table(['Name', 'Email', 'Phone', 'Type', 'Joined', 'Status', ''], d.users.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email || '')}</td><td>${esc(phoneShow(u.phone))}</td><td>${esc(u.role)}${u.seller_status ? `<br><span class="muted small">Seller: ${esc(u.seller_status)}</span>` : ''}${u.surveyor_status ? `<br><span class="muted small">Surveyor: ${esc(u.surveyor_status)}</span>` : ''}</td><td>${fmtDate(u.created_at)}</td><td>${tag(u.status)}</td>
-      <td><button class="btn sm ${u.status === 'active' ? 'danger' : ''}" data-id="${u.id}" data-to="${u.status === 'active' ? 'suspended' : 'active'}">${u.status === 'active' ? 'Suspend' : 'Restore'}</button></td></tr>`));
-    panel.onclick = async (e) => { const b = e.target; if (b.dataset.to && confirm('Change this account to ' + b.dataset.to + '?')) { try { await busy(b, () => api('POST', `/admin/users/${b.dataset.id}/status`, { status: b.dataset.to })); if (current === 'users') open('users'); } catch (error) { toast(error.message, true); } } };
+      <td>${u.status === 'active' ? `<button class="btn sm danger" data-id="${u.id}" data-to="suspended">Suspend</button> <button class="btn sm danger" data-id="${u.id}" data-to="banned">Ban</button>` : `<button class="btn sm" data-id="${u.id}" data-to="active">${u.status === 'banned' ? 'Unban' : 'Restore'}</button>`}</td></tr>`));
+    panel.onclick = async (e) => { const b = e.target; if (b.dataset.to && confirm(b.dataset.to === 'banned' ? 'Ban this account? The person cannot log in and their listings are hidden until you unban them.' : 'Change this account to ' + b.dataset.to + '?')) { try { await busy(b, () => api('POST', `/admin/users/${b.dataset.id}/status`, { status: b.dataset.to })); if (current === 'users') open('users'); } catch (error) { toast(error.message, true); } } };
   },
 
   async surveyors() {
@@ -114,6 +114,14 @@ const views = {
     panel.innerHTML = heading('surveyors') + '<p class="muted">Check the licence number with the official register before you verify.</p>' + table(['Name', 'Email', 'Phone', 'Licence no.', 'Counties', 'Paid until', 'Verified', ''], d.surveyors.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.email || '')}</td><td>${esc(phoneShow(s.phone))}</td><td>${esc(s.license_no)}</td><td>${esc(s.counties || '')}</td><td>${s.sub_until ? fmtDate(s.sub_until) : '<span class="muted">Not paid</span>'}</td><td>${s.verified ? tag('success').replace('Paid', 'Yes') : tag('new').replace('New', 'No')}</td>
       <td><button class="btn sm ${s.verified ? 'outline' : ''}" data-id="${s.id}" data-v="${s.verified ? 0 : 1}">${s.verified ? 'Remove' : 'Verify'}</button></td></tr>`));
     panel.onclick = async (e) => { const b = e.target; if (b.dataset.v !== undefined) { try { await busy(b, () => api('POST', `/admin/surveyors/${b.dataset.id}/verify`, { verified: b.dataset.v === '1' })); if (current === 'surveyors') open('surveyors'); } catch (error) { toast(error.message, true); } } };
+  },
+
+  async fees() {
+    const d = await api('GET', '/admin/fees');
+    panel.innerHTML = heading('fees') + `<form class="box" id="fees-form" style="max-width:460px"><label for="fee-listing">Listing fee (KES)</label><input id="fee-listing" type="number" min="1" max="250000" step="1" required value="${esc(d.listingFee)}"><p class="hint">Paid by a seller to publish one farm.</p>
+      <label for="fee-surveyor" style="margin-top:14px">Surveyor subscription (KES)</label><input id="fee-surveyor" type="number" min="1" max="250000" step="1" required value="${esc(d.surveyorFee)}"><p class="hint">Paid by a surveyor to appear in the directory.</p>
+      <div class="error-msg" id="fees-err" role="alert"></div><button class="btn" style="margin-top:14px">Save fees</button><p class="hint">New fees apply to payments started from now on. Payments already made are not changed.</p></form>`;
+    $('#fees-form').onsubmit = async (e) => { e.preventDefault(); $('#fees-err').textContent = ''; try { await busy($('button', e.target), () => api('POST', '/admin/fees', { listingFee: Number($('#fee-listing').value), surveyorFee: Number($('#fee-surveyor').value) })); toast('Fees saved'); } catch (error) { $('#fees-err').textContent = error.message; } };
   },
 
   async payments() {

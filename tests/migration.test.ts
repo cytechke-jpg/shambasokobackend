@@ -10,7 +10,7 @@ const TABLES = ["users", "listings", "listing_files", "enquiries", "favourites",
 
 test("the onboarding migration only creates tables, and the later password-reset migration only adds one table", () => {
   assert.ok(migrationNames().includes(NEW));
-  assert.equal(migrationNames().at(-1), "20261214100000_password_reset");
+  assert.equal(migrationNames().at(-1), "20261215100000_settings");
   const reset = readMigration("20261214100000_password_reset");
   assert.doesNotMatch(reset, /\b(DROP|TRUNCATE|DELETE|UPDATE|INSERT|ALTER)\b/i);
   assert.deepEqual([...reset.matchAll(/CREATE TABLE "(\w+)"/g)].map((m) => m[1]), ["password_resets"]);

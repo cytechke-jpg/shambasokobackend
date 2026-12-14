@@ -45,6 +45,11 @@ export function cloudinaryConfigFrom(env: Env): CloudinaryConfig | null {
   return null;
 }
 
+/** A storage failure the API reports as "could not store your file", with the real reason kept for the server log only. */
+export class StorageError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) { super(message, options); this.name = "StorageError"; }
+}
+
 const RESOURCE_BY_EXTENSION: Record<string, string> = { jpg: "image", jpeg: "image", png: "image", webp: "image", mp4: "video" };
 const SAFE_KEY = /^[A-Za-z0-9_\-./]+$/;
 const sha1 = (text: string) => createHash("sha1").update(text).digest("hex");
@@ -102,12 +107,46 @@ export class CloudinaryObjectStore implements ObjectStore {
       } catch (error) { last = error; }
       if (attempt < attempts) await new Promise((r) => setTimeout(r, 300 * attempt));
     }
-    throw new Error("Cloudinary is unreachable or unavailable", { cause: last });
+    throw new StorageError("Cloudinary is unreachable or unavailable", { cause: last });
   }
   private async failure(action: string, res: Response): Promise<Error> {
     let detail = "";
     try { detail = ((await res.json()) as any)?.error?.message ?? ""; } catch { /* body was not JSON */ }
-    return new Error(`Cloudinary ${action} failed (${res.status}${detail ? ": " + String(detail).slice(0, 200) : ""})`);
+    const hint = res.status === 403 && /permission/i.test(String(detail))
+      ? " This API key is not allowed to do that. In the Cloudinary console open Settings > API Keys and use a key with full (Admin) permissions, or edit this key to allow uploading, reading and deleting, then update CLOUDINARY_URL in Render." : "";
+    return new StorageError(`Cloudinary ${action} failed (${res.status}${detail ? ": " + String(detail).slice(0, 200) : ""})${hint}`);
+  }
+
+  /** Proves the key may upload, read and delete (permissions can be restricted per key) using a 1x1 private test image. Never throws. */
+  async verifyWrite(): Promise<{ ok: boolean; detail: string }> {
+    const base = await this.verify();
+    if (!base.ok) return base;
+    const key = `private/startup-check-${Date.now()}.png`;
+    const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==", "base64"));
+    try {
+      await this.put(key, png, { httpMetadata: { contentType: "image/png" } });
+      const got = await this.get(key);
+      if (!got) throw new StorageError("an uploaded test file could not be read back");
+      await got.body.cancel().catch(() => {});
+      await this.delete(key);
+      return { ok: true, detail: `connected to cloud "${this.config.cloudName}"; upload, read and delete all work` };
+    } catch (error) {
+      await this.delete(key).catch(() => {});
+      return { ok: false, detail: (error as Error).message };
+    }
+  }
+
+  /** Cheap credential check used at startup and by `npm run storage:check`. Never throws; the detail never contains the secret. */
+  async verify(): Promise<{ ok: boolean; detail: string }> {
+    try {
+      const auth = "Basic " + Buffer.from(`${this.config.apiKey}:${this.config.apiSecret}`).toString("base64");
+      const res = await this.request(`${this.apiBase}/v1_1/${this.config.cloudName}/ping`, { method: "GET", headers: { Authorization: auth } }, 2);
+      if (res.ok) { await res.body?.cancel().catch(() => {}); return { ok: true, detail: `connected to cloud "${this.config.cloudName}"` }; }
+      const why = (await this.failure("check", res)).message;
+      const hint = res.status === 401 || res.status === 403 ? " Check that CLOUDINARY_URL uses the current API key and secret from the Cloudinary console (a rotated secret must be updated in Render)."
+        : res.status === 404 ? ` Check the cloud name "${this.config.cloudName}" at the end of CLOUDINARY_URL.` : "";
+      return { ok: false, detail: why + "." + hint };
+    } catch (error) { return { ok: false, detail: `Cloudinary could not be reached (${(error as Error)?.cause ? String(((error as Error).cause as Error)?.message ?? "network error").slice(0, 120) : (error as Error)?.message}).` }; }
   }
 
   async put(key: string, body: ReadableStream | ArrayBuffer | Uint8Array | string, options?: { httpMetadata?: { contentType?: string } }) {

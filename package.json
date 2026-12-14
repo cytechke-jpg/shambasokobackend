@@ -19,6 +19,7 @@
     "db:status": "prisma migrate status",
     "db:seed:admin": "tsx scripts/seed-admin.ts",
     "db:diagnose": "node scripts/diagnose-db.mjs",
+    "storage:check": "tsx scripts/check-storage.ts",
     "db:verify": "tsx scripts/db-tool.ts verify",
     "db:copy": "tsx scripts/db-tool.ts copy",
     "db:backup": "tsx scripts/backup.ts",
