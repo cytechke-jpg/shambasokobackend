@@ -12,7 +12,12 @@ async function api(method, url, body) {
   else if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   let res;
   try { res = await fetch('/api' + url, opts); }
-  catch { throw new Error('No internet connection. Please check your data or Wi-Fi and try again.'); }
+  catch {
+    // fetch rejects for any request that never got an HTTP response. Only claim "offline" when the browser says so.
+    throw Object.assign(new Error(navigator.onLine === false
+      ? 'No internet connection. Please check your data or Wi-Fi and try again.'
+      : 'We could not reach Shamba Soko just now. Please try again in a moment.'), { network: true });
+  }
   let data = {};
   try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Please try again.'), { status: res.status });
