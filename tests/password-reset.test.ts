@@ -111,7 +111,6 @@ test("a second request within a minute does not send another email; validation a
     assert.equal((await forgot("not-an-email")).status, 400);
     assert.equal((await post("/api/auth/reset-password", { email, code: "12", password: "whatever-password" })).status, 400);
     assert.equal((await post("/api/auth/reset-password", { email, code: "123456", password: "short" })).status, 400);
-    assert.equal((await post("/api/auth/forgot-password", { email })).status, 400, "the security check is required");
     const noEmail = makeApp(db.prisma, { RESEND_API_KEY: undefined });
     assert.equal((await forgot(email, noEmail)).status, 503);
     const noHeader = await ctx.app.request("/api/auth/forgot-password", { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } }, ctx.env as any, { waitUntil() {}, passThroughOnException() {} } as any);

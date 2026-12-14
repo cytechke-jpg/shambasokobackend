@@ -24,35 +24,6 @@ async function api(method, url, body) {
   return data;
 }
 
-let turnstileConfig;
-let turnstileScript;
-const Turnstile = {
-  async render(container) {
-    if (!turnstileConfig) {
-      turnstileConfig = api('GET', '/config').catch((error) => {
-        turnstileConfig = null;
-        throw error;
-      });
-    }
-    const config = await turnstileConfig;
-    if (!config.turnstileSiteKey) throw new Error('The security check is not configured. Please contact support.');
-    if (!window.turnstile) {
-      turnstileScript ||= new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-        script.async = true;
-        script.defer = true;
-        script.onload = resolve;
-        script.onerror = () => { turnstileScript = null; reject(new Error('The security check could not load. Check your connection and try again.')); };
-        document.head.appendChild(script);
-      });
-      await turnstileScript;
-    }
-    return window.turnstile.render(container, { sitekey: config.turnstileSiteKey });
-  },
-  reset(widget) { if (widget !== undefined) window.turnstile?.reset(widget); },
-};
-
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

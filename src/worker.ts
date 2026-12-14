@@ -13,8 +13,6 @@ type Bindings = KcbBindings & {
   DATABASE_URL: string;
   JWT_SECRET: string;
   RESEND_API_KEY?: string;
-  TURNSTILE_SECRET_KEY?: string;
-  TURNSTILE_SITE_KEY?: string;
   EMAIL_FROM?: string;
   EMAIL_FROM_NAME?: string;
   /** Shared database client. The Node runtime owns one bounded connection pool for the life of the process. */
@@ -100,7 +98,7 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
   c.header("X-Frame-Options", "DENY");
-  c.header("Content-Security-Policy", "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  c.header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'none'; img-src 'self' data:; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
   await next();
   if (c.req.path.startsWith("/api/") && c.res.headers.get("content-type")?.includes("application/json")) {
     const body = await c.res.clone().json();
@@ -265,44 +263,16 @@ app.get("/api/config", (c) => c.json({
   surveyorFee: fee(c.env.SURVEYOR_FEE, 700),
   minPhotos: fee(c.env.MIN_PHOTOS, 3),
   paymentMode: c.env.PAYMENT_MODE || "disabled",
-  turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || "",
   publicSiteUrl: c.env.PUBLIC_SITE_URL || "",
   adminUrl: c.env.ADMIN_PUBLIC_URL || "",
   onboardingEnabled: onboardingEnabled(c.env),
 }));
-
-const verifyTurnstile = async (c: AppContext, token: unknown) => {
-  if (!c.env.TURNSTILE_SECRET_KEY)
-    return { status: 503, error: "The security check is not configured. Please contact support." };
-  if (typeof token !== "string" || !token)
-    return { status: 400, error: "Please complete the security check and try again." };
-  let response: Response;
-  try {
-    response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        secret: c.env.TURNSTILE_SECRET_KEY,
-        response: token,
-        ...(clientIp(c) !== "unknown" ? { remoteip: clientIp(c) } : {}),
-      }),
-    });
-  } catch {
-    return { status: 503, error: "The security check is temporarily unavailable. Please try again." };
-  }
-  if (!response.ok) return { status: 503, error: "The security check is temporarily unavailable. Please try again." };
-  const result = await response.json().catch(() => null) as { success?: boolean } | null;
-  if (!result?.success) return { status: 400, error: "The security check failed. Please try again." };
-  return null;
-};
 
 app.post("/api/auth/register", async (c) => {
   if (!checkRequestHeader(c)) return c.json({ error: "Request blocked." }, 403);
   const limited = await c.env.AUTH_LIMITER.limit({ key: `${clientIp(c)}:register` });
   if (!limited.success) return c.json({ error: "Too many attempts. Please wait a few minutes and try again." }, 429);
   const b = await c.req.json().catch(() => ({})) as Record<string, any>;
-  const turnstileError = await verifyTurnstile(c, b["cf-turnstile-response"]);
-  if (turnstileError) return c.json({ error: turnstileError.error }, turnstileError.status as 400 | 503);
   const name = clean(b.name, 80), email = normEmail(b.email);
   // Every public signup is an ordinary marketplace account. Any role or licence in the payload is ignored:
   // seller and surveyor access is granted only through an approved application.
@@ -337,8 +307,6 @@ app.post("/api/auth/forgot-password", async (c) => {
   const limited = await c.env.AUTH_LIMITER.limit({ key: `${clientIp(c)}:forgot` });
   if (!limited.success) return c.json({ error: "Too many attempts. Please wait a few minutes and try again." }, 429);
   const b = await c.req.json().catch(() => ({})) as Record<string, any>;
-  const turnstileError = await verifyTurnstile(c, b["cf-turnstile-response"]);
-  if (turnstileError) return c.json({ error: turnstileError.error }, turnstileError.status as 400 | 503);
   const email = normEmail(b.email);
   if (!email) return c.json({ error: "Enter a valid email address." }, 400);
   if (!emailConfigured(c)) return c.json({ error: "Password reset email is not configured. Please contact support." }, 503);
@@ -890,8 +858,6 @@ app.post("/api/support", optionalAuth, async (c) => {
   const limited = await c.env.SUPPORT_LIMITER.limit({ key: clientIp(c) });
   if (!limited.success) return c.json({ error: "You have sent many messages. Please wait a while, or call us." }, 429);
   const b = await c.req.json().catch(() => ({})) as Record<string, any>, user = c.get("user");
-  const turnstileError = await verifyTurnstile(c, b["cf-turnstile-response"]);
-  if (turnstileError) return c.json({ error: turnstileError.error }, turnstileError.status as 400 | 503);
   const name = user ? user.name : clean(b.name, 80), phone = user ? user.phone : normPhone(b.phone);
   const subject = clean(b.subject, 120), message = clean(b.message, 2000);
   if (name.length < 2) return c.json({ error: "Please tell us your name." }, 400);

@@ -20,7 +20,7 @@ export function validateConfig(env: Env): string[] {
   if (production && mode === "mock") problems.push("PAYMENT_MODE=mock is not allowed in production");
   if (mode === "kcb") { try { kcbConfig(env as any); } catch (error) { problems.push(`KCB configuration is invalid: ${(error as Error).message}`); } }
   if (production) {
-    for (const name of ["TURNSTILE_SECRET_KEY", "TURNSTILE_SITE_KEY", "RESEND_API_KEY", "EMAIL_FROM"]) if (!env[name]) problems.push(`${name} is not set (required in production)`);
+    for (const name of ["RESEND_API_KEY", "EMAIL_FROM"]) if (!env[name]) problems.push(`${name} is not set (required in production)`);
   }
   for (const name of ["PUBLIC_SITE_URL", "ADMIN_PUBLIC_URL"]) {
     if (env[name]) { try { const u = new URL(env[name]!); if (u.protocol !== "https:" && production) problems.push(`${name} must be https in production`); } catch { problems.push(`${name} is not a valid URL`); } }
