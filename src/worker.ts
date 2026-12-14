@@ -6,7 +6,7 @@ import { KcbError, getKcbToken, initiateKcb, kcbConfig, parseKcbCallback, verify
 import { settleKcbPayment } from "./payments";
 import { accessFor, capabilitiesFor, capabilityGuard, mountOnboarding, onboardingEnabled, policyOf } from "./onboarding";
 import { deniedMessage } from "./access";
-import { mountSite, type StaticProvider } from "./site";
+import { mountSite, ADMIN_BASE, type StaticProvider } from "./site";
 import { isDatabaseUnavailable, type ObjectStore } from "./runtime";
 
 type Bindings = KcbBindings & {
@@ -91,7 +91,7 @@ const withDatabase: MiddlewareHandler<any> = async (c, next) => {
   await next();
 };
 app.use("/api/*", withDatabase);
-app.use("/admin/*", withDatabase);
+app.use(`${ADMIN_BASE}/*`, withDatabase);
 app.use("/healthz", withDatabase);
 
 app.use("*", async (c, next) => {
@@ -264,7 +264,6 @@ app.get("/api/config", (c) => c.json({
   minPhotos: fee(c.env.MIN_PHOTOS, 3),
   paymentMode: c.env.PAYMENT_MODE || "disabled",
   publicSiteUrl: c.env.PUBLIC_SITE_URL || "",
-  adminUrl: c.env.ADMIN_PUBLIC_URL || "",
   onboardingEnabled: onboardingEnabled(c.env),
 }));
 

@@ -1,6 +1,8 @@
 // Administrator sign-in on the Render host. The session cookie is issued by this host, so it works for /admin and /api here.
 const form = $('#admin-login'), err = $('#err');
-const next = (() => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/admin(\/[\w./-]*)?$/.test(n) && !n.includes('..') ? n : '/admin'; })();
+// The workspace may be hosted under a private path (ADMIN_PATH); this page is always at <base>/login.
+const ADMIN_BASE = location.pathname.replace(/\/login\/?$/, '') || '/admin';
+const next = (() => { const n = new URLSearchParams(location.search).get('next') || ''; return (n === ADMIN_BASE || (n.startsWith(ADMIN_BASE + '/') && /^[\w./-]+$/.test(n))) && !n.includes('..') ? n : ADMIN_BASE; })();
 form.addEventListener('submit', async (e) => {
   e.preventDefault(); err.textContent = '';
   try {

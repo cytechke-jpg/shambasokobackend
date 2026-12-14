@@ -1,3 +1,5 @@
+// The workspace may be hosted under a private path (ADMIN_PATH); everything here is relative to wherever this page was opened.
+const ADMIN_BASE = location.pathname.replace(/\/+$/, '') || '/admin';
 const side = $('#side'), panel = $('#panel');
 const SECTIONS = [['overview', 'Overview'], ['verification', 'Verification'], ['listings', 'Listings'], ['support', 'Support inbox'], ['users', 'Users'], ['surveyors', 'Surveyors'], ['payments', 'Payments']];
 let stats = {}, current = 'overview';
@@ -213,7 +215,7 @@ const clock = (t) => t.toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2
 function drawStatus() {
   statusEl.textContent = (lastOk ? `Updated ${clock(lastOk)}` : 'Not loaded yet') + ' · refreshes every 3 minutes' + (notice ? ' · ' + notice : '');
 }
-const loginUrl = () => '/admin/login?next=' + encodeURIComponent('/admin');
+const loginUrl = () => ADMIN_BASE + '/login?next=' + encodeURIComponent(ADMIN_BASE);
 function sessionEnded() {
   if ($('#session-banner')) return;
   const b = document.createElement('div');
@@ -275,7 +277,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && la
 
 $('#logout').onclick = async (e) => {
   try { await busy(e.currentTarget, () => api('POST', '/auth/logout')); } catch { /* still leave */ }
-  location.href = '/admin/login';
+  location.href = ADMIN_BASE + '/login';
 };
 api('GET', '/config').then((cfg) => {
   const link = $('#site-link');
@@ -291,7 +293,7 @@ async function start() {
     return;
   }
   if (!user) return (location.href = loginUrl());
-  if (user.role !== 'admin') { panel.innerHTML = emptyHTML('Administrators only.', 'This account is not an administrator.', '<a class="btn" href="/admin/login">Sign in with a different account</a>'); return; }
+  if (user.role !== 'admin') { panel.innerHTML = emptyHTML('Administrators only.', 'This account is not an administrator.', '<a class="btn" href="' + ADMIN_BASE + '/login">Sign in with a different account</a>'); return; }
   await open('overview');
   lastOk = new Date(); drawStatus();
 }

@@ -1,5 +1,6 @@
 // Startup validation for the Node runtime. Returns problems as text; never includes secret values.
 import { kcbConfig } from "./kcb";
+import { validAdminPath } from "./site";
 
 export type Env = Record<string, string | undefined>;
 
@@ -25,6 +26,8 @@ export function validateConfig(env: Env): string[] {
   for (const name of ["PUBLIC_SITE_URL", "ADMIN_PUBLIC_URL"]) {
     if (env[name]) { try { const u = new URL(env[name]!); if (u.protocol !== "https:" && production) problems.push(`${name} must be https in production`); } catch { problems.push(`${name} is not a valid URL`); } }
   }
+  if (env.ADMIN_PATH && !validAdminPath(env.ADMIN_PATH))
+    problems.push("ADMIN_PATH must look like /my-private-path (one segment, 3 to 64 letters, digits, - or _, and not a reserved name such as /api)");
   const hops = env.TRUSTED_PROXY_HOPS;
   if (hops !== undefined && !/^[0-3]$/.test(hops)) problems.push("TRUSTED_PROXY_HOPS must be 0, 1, 2 or 3");
   return problems;

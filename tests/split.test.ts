@@ -53,7 +53,7 @@ const cookieOf = (res: Response) => (res.headers.getSetCookie?.() || []).find((c
 test("through the proxy: config, error statuses and bodies pass through unchanged", async () => {
   const config = await via("/api/config");
   assert.equal(config.status, 200); assert.match(config.headers.get("content-type")!, /json/);
-  const body = await config.json() as any; assert.equal(body.adminUrl, "https://admin.example.test");
+  const body = await config.json() as any; assert.equal("adminUrl" in body, false, "the public config does not reveal the admin address");
   const bad = await via("/api/auth/login", { method: "POST", json: { email: "nobody@example.test", password: "x" } });
   assert.equal(bad.status, 401); assert.equal(((await bad.json()) as any).error, "Email or password is not correct.");
   const noHeader = await via("/api/auth/login", { method: "POST", json: {}, csrf: false });

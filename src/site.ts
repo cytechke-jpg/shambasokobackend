@@ -9,7 +9,13 @@ type Deps = { authenticate: (c: any) => Promise<{ id: number; role: string } | n
 
 const PRIVATE = { "Cache-Control": "no-store, private", "Vary": "Cookie", "X-Robots-Tag": "noindex, nofollow" };
 const noindex = { "X-Robots-Tag": "noindex, nofollow" };
-const safeNext = (value: string | undefined) => (value && /^\/admin(\/[\w./-]*)?$/.test(value) && !value.includes("..") ? value : "/admin");
+/** Where the admin workspace lives. Set ADMIN_PATH (for example /manage-7k2q) to move it off the default /admin; unset keeps /admin. */
+export const ADMIN_RESERVED = ["api", "uploads", "shared", "healthz", "livez", "favicon.ico", "assets", "css", "js"];
+export const validAdminPath = (value: string) => /^\/[A-Za-z0-9][\w-]{2,63}$/.test(value) && !ADMIN_RESERVED.includes(value.slice(1).toLowerCase());
+const configuredAdminPath = (typeof process !== "undefined" ? process.env.ADMIN_PATH : "") || "";
+export const ADMIN_BASE = validAdminPath(configuredAdminPath) ? configuredAdminPath : "/admin";
+const B = ADMIN_BASE;
+const safeNext = (value: string | undefined) => (value && new RegExp(`^${B}(/[\\w./-]*)?$`).test(value) && !value.includes("..") ? value : B);
 
 const page = (title: string, message: string, status: number, links: string) =>
   new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} - Shamba Soko</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/shared/css/style.css"></head><body><main class="wrap" style="padding-block:64px;max-width:560px"><h1>${title}</h1><p>${message}</p><p>${links}</p></main></body></html>`,
@@ -31,6 +37,9 @@ export function mountSite(app: Hono<any>, deps: Deps) {
   const serve = async (c: any, relative: string, headers: Record<string, string>) => {
     const file = await c.env.STATIC?.(relative);
     if (!file) return c.notFound();
+    // Admin pages are written for /admin. When the workspace is moved, point their own links at the configured path.
+    if (B !== "/admin" && file.type.startsWith("text/html"))
+      file.body = new TextEncoder().encode(new TextDecoder().decode(file.body).replace(/(["'])\/admin(?=["'/])/g, `$1${B}`));
     return new Response(file.body as any, { headers: { "Content-Type": file.type, "X-Content-Type-Options": "nosniff", ...headers } });
   };
 
@@ -39,29 +48,29 @@ export function mountSite(app: Hono<any>, deps: Deps) {
   app.get("/favicon.ico", (c) => c.body(null, 204));
 
   // Old links keep working.
-  app.get("/admin.html", (c) => c.redirect("/admin", 301));
+  if (B === "/admin") app.get("/admin.html", (c) => c.redirect("/admin", 301));
 
   // Sign-in page and its script are public (they contain no data); everything else under /admin needs an admin session.
-  app.get("/admin/login", (c) => serve(c, "admin/login.html", { ...noindex, "Cache-Control": "no-store" }));
-  app.get("/admin/login.html", (c) => c.redirect("/admin/login", 301));
-  app.get("/admin/assets/login.js", (c) => serve(c, "admin/assets/login.js", { ...noindex, "Cache-Control": "no-store" }));
+  app.get(`${B}/login`, (c) => serve(c, "admin/login.html", { ...noindex, "Cache-Control": "no-store" }));
+  app.get(`${B}/login.html`, (c) => c.redirect(`${B}/login`, 301));
+  app.get(`${B}/assets/login.js`, (c) => serve(c, "admin/assets/login.js", { ...noindex, "Cache-Control": "no-store" }));
 
   const guard = async (c: any, next: () => Promise<void>) => {
     const user = await deps.authenticate(c);
     if (!user) {
       const to = safeNext(new URL(c.req.url).pathname);
-      return c.redirect(`/admin/login?next=${encodeURIComponent(to)}`, 302);
+      return c.redirect(`${B}/login?next=${encodeURIComponent(to)}`, 302);
     }
     if (user.role !== "admin") {
       const site = c.env.PUBLIC_SITE_URL;
       return page("Administrators only", "This workspace is for Shamba Soko administrators. You are signed in with an ordinary account.", 403,
-        `<a href="/admin/login">Sign in with a different account</a>${site ? ` &middot; <a href="${String(site).replace(/"/g, "")}">Back to the marketplace</a>` : ""}`);
+        `<a href="${B}/login">Sign in with a different account</a>${site ? ` &middot; <a href="${String(site).replace(/"/g, "")}">Back to the marketplace</a>` : ""}`);
     }
     await next();
   };
-  app.use("/admin/*", async (c, next) => (c.req.path === "/admin/login" || c.req.path === "/admin/login.html" || c.req.path === "/admin/assets/login.js" ? next() : guard(c, next)));
-  app.get("/admin", (c) => serve(c, "admin/index.html", PRIVATE));
-  app.get("/admin/", (c) => c.redirect("/admin", 301));
-  app.get("/admin/index.html", (c) => c.redirect("/admin", 301));
-  app.get("/admin/assets/*", (c) => serve(c, c.req.path.slice(1), PRIVATE));
+  app.use(`${B}/*`, async (c, next) => (c.req.path === `${B}/login` || c.req.path === `${B}/login.html` || c.req.path === `${B}/assets/login.js` ? next() : guard(c, next)));
+  app.get(B, (c) => serve(c, "admin/index.html", PRIVATE));
+  app.get(`${B}/`, (c) => c.redirect(B, 301));
+  app.get(`${B}/index.html`, (c) => c.redirect(B, 301));
+  app.get(`${B}/assets/*`, (c) => serve(c, "admin" + c.req.path.slice(B.length), PRIVATE));
 }
