@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 56" role="img" aria-labelledby="title">
+  <title id="title">Shamba Soko</title>
+  <rect x="4" y="4" width="48" height="48" rx="13" fill="#234a2d"/>
+  <circle cx="40" cy="18" r="5.5" fill="#e2b65b"/>
+  <path d="M9 39 21 28l9 8 8-8 10 11v9H9z" fill="#faf7f0"/>
+  <path d="M9 43c11-4 23-4 39 0v5H9z" fill="#d9e7d0"/>
+  <path d="M13 46h31M17 50h23" fill="none" stroke="#7a5230" stroke-linecap="round" stroke-width="2"/>
+  <text x="64" y="38" fill="#2f5d3a" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Shamba</text>
+  <text x="179" y="38" fill="#7a5230" font-family="Georgia, 'Times New Roman', serif" font-size="29" font-weight="700">Soko</text>
+</svg>
